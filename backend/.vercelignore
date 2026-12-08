@@ -1,0 +1,9 @@
+# Files Vercel must never upload or bundle (README, "API on Vercel").
+# Secrets stay in Vercel's environment variables, never in a file.
+.env
+venv/
+tests/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
