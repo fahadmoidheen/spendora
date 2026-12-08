@@ -1,0 +1,3 @@
+# Vercel CLI's local folder: project IDs and, after `vercel pull`, the
+# production environment variables - secrets. Never commit it.
+.vercel/

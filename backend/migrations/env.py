@@ -2,8 +2,12 @@ import logging
 from logging.config import fileConfig
 
 from flask import current_app
+from sqlalchemy import text
 
 from alembic import context
+
+# Any fixed number: the Postgres advisory lock taken while migrating.
+MIGRATION_LOCK_KEY = 727274
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.
@@ -97,14 +101,33 @@ def run_migrations_online():
     connectable = get_engine()
 
     with connectable.connect() as connection:
-        context.configure(
-            connection=connection,
-            target_metadata=get_metadata(),
-            **conf_args
-        )
+        # Two deploys can migrate at the same moment (Render's start command
+        # and the Vercel job in CI). The lock makes the second one wait, then
+        # find nothing left to do, instead of both creating the same table.
+        # It's a session lock, so commit the statement's own transaction
+        # before Alembic starts its; it needs the direct (not -pooler)
+        # database address, which migrations use anyway.
+        locked = connection.dialect.name == "postgresql"
+        if locked:
+            connection.execute(
+                text("SELECT pg_advisory_lock(:key)"), {"key": MIGRATION_LOCK_KEY}
+            )
+            connection.commit()
+        try:
+            context.configure(
+                connection=connection,
+                target_metadata=get_metadata(),
+                **conf_args
+            )
 
-        with context.begin_transaction():
-            context.run_migrations()
+            with context.begin_transaction():
+                context.run_migrations()
+        finally:
+            if locked:
+                connection.execute(
+                    text("SELECT pg_advisory_unlock(:key)"), {"key": MIGRATION_LOCK_KEY}
+                )
+                connection.commit()
 
 
 if context.is_offline_mode():

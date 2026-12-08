@@ -1,0 +1,86 @@
+# Deploys the API (backend/) to Vercel once the Checks workflow has passed
+# on main: database migrations first, then the new version goes live. So a
+# commit that fails the tests never deploys, and the code never runs
+# against tables it doesn't know yet. See README, "API on Vercel".
+#
+# Until the four secrets below exist in the repository's settings, the job
+# says so and does nothing - Render keeps serving the API meanwhile.
+
+name: Deploy API
+
+on:
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+    branches: [main]
+  # Re-run a deploy by hand from the Actions tab (main only).
+  workflow_dispatch:
+
+# One deploy at a time, in order; never cancel one halfway through.
+concurrency:
+  group: deploy-api
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Migrate and deploy
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    env:
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      # Neon's direct address (no "-pooler"): migrations need it.
+      MIGRATE_DATABASE_URL: ${{ secrets.DATABASE_URL_UNPOOLED }}
+
+    steps:
+      - name: Check that Vercel is set up
+        id: setup
+        run: |
+          if [ -n "$VERCEL_TOKEN" ] && [ -n "$VERCEL_ORG_ID" ] && [ -n "$VERCEL_PROJECT_ID" ] && [ -n "$MIGRATE_DATABASE_URL" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Vercel isn't set up yet (README, 'API on Vercel'), so nothing was deployed."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v5
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          # The commit the checks passed on, not whatever main is now.
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+      - uses: actions/setup-python@v6
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Bring the database up to date
+        if: steps.setup.outputs.ready == 'true'
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_UNPOOLED }}
+          APP_ENV: production
+        run: |
+          pip install -r requirements.txt
+          flask db upgrade
+
+      - uses: actions/setup-node@v5
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          node-version: "24"
+
+      - name: Deploy to Vercel
+        if: steps.setup.outputs.ready == 'true'
+        run: |
+          npm install --global vercel@66.6.0
+          vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
+          vercel build --prod --token="$VERCEL_TOKEN"
+          vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN"

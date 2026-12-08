@@ -38,10 +38,23 @@ class Config:
     SQLALCHEMY_DATABASE_URI = database_url(os.environ.get("DATABASE_URL"))
     # Legacy change-tracking feature: extra memory, no benefit to us.
     SQLALCHEMY_TRACK_MODIFICATIONS = False
-    # Hosted databases (Neon) pause when idle and drop open connections.
-    # Check each pooled connection before use, and renew them every few
-    # minutes, so the first request after a pause doesn't fail.
-    SQLALCHEMY_ENGINE_OPTIONS = {"pool_pre_ping": True, "pool_recycle": 280}
+    SQLALCHEMY_ENGINE_OPTIONS = {
+        # Hosted databases (Neon) pause when idle and drop open connections.
+        # Check each pooled connection before use, and renew them every few
+        # minutes, so the first request after a pause doesn't fail.
+        "pool_pre_ping": True,
+        "pool_recycle": 280,
+        # Few connections per server: on Vercel every instance keeps its own
+        # pool, and Neon's pooler (the "-pooler" address) does the sharing.
+        # Neon suggests 1-2 per instance.
+        "pool_size": 2,
+        "max_overflow": 3,
+        # psycopg turns a query into a prepared statement once it has run 5
+        # times. Whether those survive a connection pooler depends on pooler
+        # and driver versions lining up; off, that class of error can't
+        # happen, at no real cost for an app this size.
+        "connect_args": {"prepare_threshold": None},
+    }
 
     # Login (see app/auth.py and README "Login"). Tokens must come from this
     # Auth0 tenant and be issued for this API. Neither value is a secret.
