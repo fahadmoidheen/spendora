@@ -263,6 +263,7 @@ CORS. Both hosts build from GitHub and redeploy on every push.
 | `netlify.toml` | build (`frontend/` → `dist`), the `/api` pass-through to Render, cache headers |
 | `render.yaml` | the API service: install, migrate, start gunicorn, environment variables |
 | `.github/workflows/checks.yml` | tests, lint and build on every push - Render waits for them |
+| `backend/vercel.json`, `.github/workflows/deploy-api.yml` | the API on Vercel instead of Render - see [API on Vercel](#api-on-vercel) |
 
 Set things up in this order - each step gives you a value the next one
 needs. Free-plan limits change now and then; check each service's
@@ -364,6 +365,60 @@ Fine to skip while it's only you. Once others sign up:
 - **Logs:** API errors and rejected logins are in Render → **Logs**;
   build errors in Netlify → **Deploys**.
 - gunicorn runs on Linux only - locally on Windows keep using `flask run`.
+
+### API on Vercel
+
+Render's free API sleeps, and waking it takes up to a minute. Vercel runs
+the same Flask app as a function that starts in about a second, so the
+first visit of the day stays quick. Everything Vercel needs is in the
+repository already; Render keeps serving the API until you change
+`netlify.toml` in step 6.
+
+1. **Region.** In Neon, look up the project's region (**Settings →
+   General**). Set `regions` in `backend/vercel.json` to the Vercel region
+   closest to it - `sin1` is Singapore, next to Neon's
+   `aws-ap-southeast-1`. Every database query crosses that distance, so a
+   mismatch slows every request.
+2. **Project.** On [vercel.com](https://vercel.com): **Add New → Project**,
+   import the repository, set **Root Directory** to `backend`. Vercel finds
+   the Flask app by itself (`wsgi.py`). It doesn't deploy on pushes
+   (`"deploymentEnabled": false` in `vercel.json`) - GitHub Actions does
+   that, after the checks pass.
+3. **Environment variables** - project **Settings → Environment
+   Variables**, for Production:
+   - `DATABASE_URL` - Neon's connection string with **connection pooling
+     on** (the host has `-pooler` in it). Each Vercel instance opens its
+     own connections; Neon's pooler shares them out.
+   - `AUTH0_DOMAIN`, and `AUTH0_AUDIENCE` = `https://api.spendora`
+   - `APP_ENV` = `production`
+   - `SECRET_KEY` - a long random string
+4. **GitHub secrets** - repository **Settings → Secrets and variables →
+   Actions**:
+   - `VERCEL_TOKEN` - Vercel **Account Settings → Tokens**
+   - `VERCEL_PROJECT_ID` - project **Settings → General**
+   - `VERCEL_ORG_ID` - your **Vercel ID** under **Account Settings →
+     General** (or the Team ID, if the project belongs to a team)
+   - `DATABASE_URL_UNPOOLED` - Neon's connection string with **pooling
+     off**. Migrations need the direct address.
+5. **First deploy.** **Actions → Deploy API → Run workflow** (on `main`).
+   Open `https://<project>.vercel.app/api/health` - it should say
+   `{"database": "ok", "status": "ok"}`.
+6. **Switch.** In `netlify.toml`, point the `/api` pass-through's `to` at
+   the Vercel address. Push. Once it has run well for a few days, delete
+   the Render service, `render.yaml`, and `gunicorn` from
+   `backend/requirements.txt`.
+
+From then on, every push to `main` that passes the checks runs
+`deploy-api.yml`: migrate the database, then deploy. Two migrations at
+once (Render's start command and the workflow, while both exist) take
+turns through a database lock in `migrations/env.py`. Until the step-4
+secrets exist, the workflow does nothing and says so.
+
+Free (Hobby) plan limits worth knowing: it's meant for personal,
+non-commercial projects; a request or response can be at most 4.5 MB
+(large CSV imports); logs are kept for an hour; and going over the
+monthly allowance pauses the project until it resets. Check
+[vercel.com/pricing](https://vercel.com/pricing) for the current numbers.
 
 ## API
 
