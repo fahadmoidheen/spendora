@@ -248,11 +248,15 @@ Three free services, one job each:
 Browser ──> Netlify   the web app's files, from a CDN
               │  /api/* is passed on behind the scenes (netlify.toml)
               ▼
-            Render    the Flask API, run by gunicorn (render.yaml)
+            Vercel    the Flask API (backend/vercel.json, deploy-api.yml)
               │
               ▼
             Neon      PostgreSQL
 ```
+
+The API moved from Render to Vercel in December 2026 - see
+[API on Vercel](#api-on-vercel). Render still runs it as a fallback
+until it's retired; the Render steps below are how that was set up.
 
 The browser only ever talks to the Netlify address, so the app's
 relative `/api/...` calls work exactly as with the Vite dev server - no
@@ -260,7 +264,7 @@ CORS. Both hosts build from GitHub and redeploy on every push.
 
 | File | What it sets up |
 |---|---|
-| `netlify.toml` | build (`frontend/` → `dist`), the `/api` pass-through to Render, cache headers |
+| `netlify.toml` | build (`frontend/` → `dist`), the `/api` pass-through to Vercel, cache headers |
 | `render.yaml` | the API service: install, migrate, start gunicorn, environment variables |
 | `.github/workflows/checks.yml` | tests, lint and build on every push - Render waits for them |
 | `backend/vercel.json`, `.github/workflows/deploy-api.yml` | the API on Vercel instead of Render - see [API on Vercel](#api-on-vercel) |
@@ -351,19 +355,21 @@ Fine to skip while it's only you. Once others sign up:
 
 ### After that
 
-- **Updating:** `git push`. GitHub runs the checks; once they pass, Render
-  deploys (new tables or columns are migrated when the API starts).
+- **Updating:** `git push`. GitHub runs the checks; once they pass on
+  `main`, the Deploy API workflow migrates the database and deploys the API
+  to Vercel (Render deploys its fallback copy too, while it exists).
   Netlify rebuilds by itself. Open apps show "A new version of Spendora is
   ready". If Render ever rejects `autoDeployTrigger` in `render.yaml`, set
   **Settings → Auto-Deploy → After CI checks pass** in its dashboard
   instead.
-- **Waking up:** the free API sleeps after about 15 minutes without
-  visits, and the next visit waits up to a minute while it starts. If
-  Netlify gives up waiting first, the app shows "Could not load your
-  data" - reload after a few seconds. A paid Render instance stays awake.
-  Neon also pauses when idle but wakes in about a second, unnoticed.
-- **Logs:** API errors and rejected logins are in Render → **Logs**;
-  build errors in Netlify → **Deploys**.
+- **Waking up:** after a quiet spell, Vercel starts the API again in about
+  a second, and Neon wakes the database in about the same. (Render's free
+  plan took up to a minute - the reason for the move.) If a request still
+  fails while waking, the app retries reads by itself.
+- **Logs:** API errors and rejected logins are in Vercel → the project →
+  **Logs** (kept for an hour on the free plan); failed API deploys under
+  GitHub → **Actions → Deploy API**; web build errors in Netlify →
+  **Deploys**.
 - gunicorn runs on Linux only - locally on Windows keep using `flask run`.
 
 ### API on Vercel
@@ -371,8 +377,8 @@ Fine to skip while it's only you. Once others sign up:
 Render's free API sleeps, and waking it takes up to a minute. Vercel runs
 the same Flask app as a function that starts in about a second, so the
 first visit of the day stays quick. Everything Vercel needs is in the
-repository already; Render keeps serving the API until you change
-`netlify.toml` in step 6.
+repository already. These steps are done for spendorahere-em7b.vercel.app;
+Render stays as a fallback until it's retired (step 6).
 
 1. **Region.** In Neon, look up the project's region (**Settings →
    General**). Set `regions` in `backend/vercel.json` to the Vercel region
@@ -404,8 +410,9 @@ repository already; Render keeps serving the API until you change
    Open `https://<project>.vercel.app/api/health` - it should say
    `{"database": "ok", "status": "ok"}`.
 6. **Switch.** In `netlify.toml`, point the `/api` pass-through's `to` at
-   the Vercel address. Push. Once it has run well for a few days, delete
-   the Render service, `render.yaml`, and `gunicorn` from
+   the Vercel address and push (the comment there has the Render address,
+   to switch back). Once it has run well for a week or so, delete the
+   Render service, `render.yaml`, and `gunicorn` from
    `backend/requirements.txt`.
 
 From then on, every push to `main` that passes the checks runs

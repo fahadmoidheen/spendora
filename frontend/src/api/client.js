@@ -52,10 +52,11 @@ function friendlyMessage(status, data) {
   return MESSAGES.generic
 }
 
-// The hosted API (Render's free plan) sleeps when nobody uses it and takes
-// up to a minute to start again. Meanwhile the request either fails or the
-// host in front of it (Netlify, or the Vite dev proxy) gives up and answers
-// 502/503/504 itself - without the JSON our API always sends. Reads (GET)
+// A hosted API can be slow to answer after a quiet spell while it starts
+// up (seconds on Vercel; up to a minute on Render's free plan, the
+// fallback). Meanwhile the request either fails or the host in front of it
+// (Netlify, or the Vite dev proxy) gives up and answers 502/503/504 itself
+// - without the JSON our API always sends. Reads (GET)
 // are safe to repeat, so they're retried for about a minute. Saves are
 // never retried: a save that timed out may still have gone through.
 const WAKING_STATUSES = new Set([502, 503, 504])

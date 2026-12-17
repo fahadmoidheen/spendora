@@ -12,13 +12,15 @@
 [build.environment]
   NODE_VERSION = "24"
 
-# API calls go to the Flask API on Render. Status 200 makes this a proxy,
+# API calls go to the Flask API on Vercel. Status 200 makes this a proxy,
 # not a redirect: the browser only ever sees this site's address, so the
 # app's relative /api/... calls work unchanged and no CORS is needed.
-# The address is the Render service's URL (render.yaml, spendora-api).
+# The address is the Vercel project's production URL (README, "API on
+# Vercel"). To fall back to Render, put back
+# https://spendora-api-q5lg.onrender.com/api/:splat
 [[redirects]]
   from = "/api/*"
-  to = "https://spendora-api-q5lg.onrender.com/api/:splat"
+  to = "https://spendorahere-em7b.vercel.app/api/:splat"
   status = 200
 
 [[headers]]
